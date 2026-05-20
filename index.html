@@ -233,7 +233,8 @@ body {
   transition: background 0.1s, color 0.1s;
 }
 .icon-btn:hover { background: var(--bg); color: var(--text); }
-.del-btn:hover { color: #c0392b; }
+.del-btn:hover  { color: #c0392b; }
+.edit-btn:hover { color: var(--navy); }
 
 /* ── Empty state ── */
 .empty-state {
@@ -608,6 +609,32 @@ body {
   </div>
 </div>
 
+<!-- ══ EDIT MODAL ══ -->
+<div id="edit-modal" class="modal-overlay" role="dialog" aria-modal="true">
+  <div class="modal-sheet">
+    <div class="modal-grip"></div>
+    <h2>Edit document</h2>
+    <div class="form-field">
+      <label for="edit-name-input">Document name</label>
+      <input id="edit-name-input" type="text" placeholder="Document name" autocomplete="off"/>
+    </div>
+    <div class="form-field">
+      <label for="edit-cat-select">Category</label>
+      <select id="edit-cat-select">
+        <option value="boarding">Boarding pass</option>
+        <option value="insurance">Insurance</option>
+        <option value="visa">Visa &amp; Entry</option>
+        <option value="photo">Photo / ID</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-secondary" id="edit-modal-cancel">Cancel</button>
+      <button class="btn btn-primary"   id="edit-modal-save">Save changes</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══ NAME MODAL ══ -->
 <div id="name-modal" class="modal-overlay" role="dialog" aria-modal="true">
   <div class="modal-sheet">
@@ -835,6 +862,22 @@ async function getDocumentData(doc) {
   if (!_cryptoKey) throw new Error('App is locked');
   if (!doc.encrypted) return doc.data;
   return decryptData(doc.data, _cryptoKey);
+}
+
+async function updateDocument(id, changes) {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const tx    = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const req   = store.get(id);
+    req.onsuccess = () => {
+      const record = { ...req.result, ...changes };
+      const putReq = store.put(record);
+      putReq.onsuccess = () => res();
+      putReq.onerror   = () => rej(putReq.error);
+    };
+    req.onerror = () => rej(req.error);
+  });
 }
 
 async function deleteDocument(id) {
@@ -1116,12 +1159,16 @@ function buildDocCard(doc) {
       <button class="icon-btn open-btn" data-id="${doc.id}" aria-label="Open">
         <i class="ti ti-external-link" aria-hidden="true"></i>
       </button>
+      <button class="icon-btn edit-btn" data-id="${doc.id}" aria-label="Edit">
+        <i class="ti ti-pencil" aria-hidden="true"></i>
+      </button>
       <button class="icon-btn del-btn" data-id="${doc.id}" aria-label="Delete">
         <i class="ti ti-trash" aria-hidden="true"></i>
       </button>
     </div>`;
 
   card.querySelector('.open-btn').addEventListener('click', () => openDoc(doc));
+  card.querySelector('.edit-btn').addEventListener('click', () => showEditModal(doc));
   card.querySelector('.del-btn').addEventListener('click',  () => confirmDelete(doc));
   return card;
 }
@@ -1178,14 +1225,20 @@ function setupAddButton() {
 
 function triggerFileInput(type) {
   const input = document.getElementById('file-input');
+  input.removeAttribute('capture');
   if (type === 'pdf') {
-    input.accept = 'application/pdf'; input.capture = '';
-  } else if (type === 'camera') {
-    input.accept = 'image/*'; input.capture = 'environment';
+    input.accept = 'application/pdf';
+  } else if (type === 'camera' || type === 'scan') {
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+  } else if (type === 'gallery') {
+    input.accept = 'image/*';
   } else {
-    input.accept = 'image/*,application/pdf'; input.capture = '';
+    input.accept = 'image/*,application/pdf';
   }
-  input.click();
+  // Force re-trigger by resetting value first
+  input.value = '';
+  setTimeout(() => input.click(), 50);
 }
 
 function setupFileInput() {
@@ -1237,6 +1290,30 @@ async function confirmDelete(doc) {
   await deleteDocument(doc.id);
   await loadDocs();
   showToast('Deleted');
+}
+
+function showEditModal(doc) {
+  const modal = document.getElementById('edit-modal');
+  document.getElementById('edit-name-input').value = doc.name;
+  document.getElementById('edit-cat-select').value = doc.category;
+  modal.classList.add('open');
+
+  document.getElementById('edit-modal-save').onclick = async () => {
+    const name     = document.getElementById('edit-name-input').value.trim() || doc.name;
+    const category = document.getElementById('edit-cat-select').value;
+    modal.classList.remove('open');
+    try {
+      await updateDocument(doc.id, { name, category });
+      await loadDocs();
+      showToast('Saved');
+    } catch(e) {
+      showToast('Could not save: ' + e.message);
+    }
+  };
+  document.getElementById('edit-modal-cancel').onclick = () => modal.classList.remove('open');
+
+  // Close on backdrop tap
+  modal.onclick = e => { if (e.target === modal) modal.classList.remove('open'); };
 }
 
 /* ── Tabs ── */
