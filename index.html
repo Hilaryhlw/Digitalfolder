@@ -1262,30 +1262,39 @@ function setupFileInput() {
   document.getElementById('file-input').addEventListener('change', async function () {
     const file = this.files[0];
     if (!file) return;
-    // Snapshot file reference before anything async touches the input
-    showNameModal(file, guessCategoryFromFile(file));
+    // Read the file data IMMEDIATELY — before any modal opens or any other
+    // interaction happens. On iOS the File object becomes unreadable once the
+    // page regains focus and the user taps something else (e.g. the save btn).
+    try {
+      showToast('Reading file…');
+      const dataURL  = await fileToDataURL(file);
+      const meta     = { name: file.name, mimeType: file.type, size: file.size };
+      showNameModal(meta, dataURL, guessCategoryFromFile(file));
+    } catch(e) {
+      showToast('Could not read file: ' + e.message);
+    }
   });
 }
 
-function showNameModal(file, defaultCat) {
+function showNameModal(meta, dataURL, defaultCat) {
+  // meta = { name, mimeType, size }  dataURL = already-read file data
   const modal = document.getElementById('name-modal');
   modal.classList.add('open');
-  document.getElementById('doc-name-input').value = file.name.replace(/\.[^.]+$/, '');
+  document.getElementById('doc-name-input').value = meta.name.replace(/\.[^.]+$/, '');
   document.getElementById('doc-cat-select').value = defaultCat;
   document.getElementById('name-modal-save').onclick = async () => {
-    const name     = document.getElementById('doc-name-input').value.trim() || file.name;
+    const name     = document.getElementById('doc-name-input').value.trim() || meta.name;
     const category = document.getElementById('doc-cat-select').value;
     modal.classList.remove('open');
-    await storeFile(file, name, category);
+    await storeFile(meta, dataURL, name, category);
   };
   document.getElementById('name-modal-cancel').onclick = () => modal.classList.remove('open');
 }
 
-async function storeFile(file, name, category) {
+async function storeFile(meta, dataURL, name, category) {
   showToast('Encrypting & saving…');
   try {
-    const data = await fileToDataURL(file);
-    await saveDocument({ name, category, mimeType: file.type, size: file.size, data });
+    await saveDocument({ name, category, mimeType: meta.mimeType, size: meta.size, data: dataURL });
     await loadDocs();
     showToast('Saved & encrypted 🔒');
   } catch(e) {
