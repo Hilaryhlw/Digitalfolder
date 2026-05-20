@@ -1224,29 +1224,49 @@ function setupAddButton() {
 }
 
 function triggerFileInput(type) {
-  const input = document.getElementById('file-input');
-  input.removeAttribute('capture');
+  // Destroy and recreate the input every time.
+  // removeAttribute('capture') is NOT reliable on iOS/Android —
+  // the browser remembers the stale value and locks into camera-only mode.
+  // A brand-new element is the only guaranteed fix.
+  const old   = document.getElementById('file-input');
+  const input = document.createElement('input');
+  input.type  = 'file';
+  input.id    = 'file-input';
+  input.style.display = 'none';
+
   if (type === 'pdf') {
     input.accept = 'application/pdf';
+    // no capture
   } else if (type === 'camera' || type === 'scan') {
-    input.accept = 'image/*';
-    input.setAttribute('capture', 'environment');
+    input.accept  = 'image/*';
+    input.capture = 'environment';
   } else if (type === 'gallery') {
-    input.accept = 'image/*';
+    input.accept  = 'image/*';
+    // NO capture attribute at all — forces photo-library picker on mobile
   } else {
     input.accept = 'image/*,application/pdf';
+    // no capture
   }
-  // Force re-trigger by resetting value first
-  input.value = '';
-  setTimeout(() => input.click(), 50);
-}
 
-function setupFileInput() {
-  document.getElementById('file-input').addEventListener('change', async function() {
+  input.addEventListener('change', async function () {
     const file = this.files[0];
     if (!file) return;
     showNameModal(file, guessCategoryFromFile(file));
-    this.value = '';
+  });
+
+  old.replaceWith(input);
+  // Small delay lets DOM settle before the native picker opens
+  setTimeout(() => input.click(), 30);
+}
+
+function setupFileInput() {
+  // Baseline listener for the initial element in the DOM.
+  // triggerFileInput() replaces the element on every use and
+  // attaches its own listener, so this is just a safety net.
+  document.getElementById('file-input').addEventListener('change', async function () {
+    const file = this.files[0];
+    if (!file) return;
+    showNameModal(file, guessCategoryFromFile(file));
   });
 }
 
